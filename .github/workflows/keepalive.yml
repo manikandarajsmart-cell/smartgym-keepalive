@@ -1,0 +1,54 @@
+name: keep-alive
+
+# Keeps the Smart Gym booking backend (Render free plan) awake so a client
+# never lands on a cold start. Render spins a free service down after 15
+# minutes without inbound traffic, and waking it takes 15-50 seconds.
+
+on:
+  schedule:
+    # Every 5 minutes from 00:00 to 17:55 UTC (05:30 to 23:25 India time).
+    # Not 24/7 on purpose: Render gives the whole workspace 750 free instance
+    # hours a month, shared with the invoice service, and keeping one service
+    # awake round the clock would use about 744 of them.
+    - cron: "*/5 0-17 * * *"
+    # Monday heartbeat: one commit a week stops GitHub disabling the schedule
+    # after 60 days with no repository activity.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    if: github.event.schedule != '0 3 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the booking backend health endpoint
+        run: |
+          url=https://smartgym-backend-l1sx.onrender.com/health
+          code=000
+          for i in 1 2 3; do
+            start=$(date +%s)
+            code=$(curl -sS -o body.json -w '%{http_code}' --max-time 90 "$url") && break
+            echo "attempt $i: HTTP $code after $(( $(date +%s) - start ))s"
+            sleep 20
+          done
+          echo "HTTP $code in $(( $(date +%s) - start ))s"
+          cat body.json; echo
+          test "$code" = "200"
+
+  heartbeat:
+    if: github.event.schedule == '0 3 * * 1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit a heartbeat file
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > heartbeat.txt
+          git config user.name "keep-alive bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add heartbeat.txt
+          git commit -m "heartbeat $(date -u +%Y-%m-%d)"
+          git push
