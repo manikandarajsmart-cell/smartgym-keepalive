@@ -30,14 +30,23 @@ jobs:
           url=https://smartgym-backend-l1sx.onrender.com/health
           code=000
           for i in 1 2 3; do
-            start=$(date +%s)
-            code=$(curl -sS -o body.json -w '%{http_code}' --max-time 90 "$url") && break
-            echo "attempt $i: HTTP $code after $(( $(date +%s) - start ))s"
-            sleep 20
+          start=$(date +%s)
+          code=$(curl -sS -o body.json -w '%{http_code}' --max-time 90 "$url") || code=000
+          echo "attempt $i: HTTP $code after $(( $(date +%s) - start ))s"
+          if [ "$code" = "200" ]; then
+          break
+          fi
+          if [ "$i" -lt 3 ]; then sleep 20; fi
           done
           echo "HTTP $code in $(( $(date +%s) - start ))s"
+          if [ -f body.json ]; then
           cat body.json; echo
-          test "$code" = "200"
+          fi
+          if [ "$code" != "200" ]; then
+          echo "Health check failed after 3 attempts (HTTP $code)" >&2
+          exit 1
+          fi
+          
 
   heartbeat:
     if: github.event.schedule == '0 3 * * 1'
